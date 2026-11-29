@@ -1,0 +1,712 @@
+# MASTER ENGINEERING PROMPT: MT5 → PYTHON → TELEGRAM RELAY
+## Windows Server 2022 VPS | Production-Ready | Autonomous Debugging and Deployment
+
+Act as a senior Python backend engineer, MQL5 developer, Windows Server administrator, network engineer, and QA automation engineer.
+
+Your task is to inspect, repair, develop, test, and deploy a reliable MT5-to-Telegram notification system on my Windows Server 2022 VPS.
+
+Do not merely explain what I should do. Work directly in the available project files. Inspect the existing implementation, identify problems, modify the code, execute tests, diagnose failures, and fix them.
+
+Do not stop after generating code. Continue until the complete pipeline has been tested or you have identified a specific external blocker.
+
+---
+
+# 1. EXISTING ENVIRONMENT
+
+Deployment environment:
+
+- Operating system: Windows Server 2022, 64-bit.
+- Hosting: Remote Windows VPS.
+- Trading platform: MetaTrader 5.
+- EA language: MQL5.
+- Backend: Python.
+- Notification destination: Telegram Bot API.
+- MT5 and Python relay will run on the SAME VPS.
+- Python relay will communicate with Telegram using HTTPS.
+- Local relay address: `http://127.0.0.1:8765`.
+
+Architecture:
+
+MT5 Terminal
+    ↓
+MQL5 Expert Advisor
+    ↓ HTTP POST
+Python Telegram Relay (127.0.0.1:8765)
+    ↓ HTTPS
+Telegram Bot API
+    ↓
+Telegram Group / Channel / Forum Topic
+
+Important:
+- Localhost means the VPS itself, not my personal computer.
+- Do not use a public IP to connect MT5 to Python.
+- Do not expose the Python relay to the public internet.
+- Do not bind the relay to 0.0.0.0.
+- Do not disable TLS certificate verification.
+- Do not assume Python is already installed.
+- Do not assume MT5 is installed in a particular directory.
+- All deployment instructions must target Windows Server 2022.
+
+---
+
+# 2. FIRST: AUDIT THE EXISTING PROJECT
+
+Before making changes:
+
+1. Inspect every relevant project file.
+2. Locate the existing MQL5 EA source code.
+3. Identify the current Telegram notification implementation.
+4. Identify every function responsible for:
+   - Sending text messages.
+   - Sending screenshots.
+   - Sending entry notifications.
+   - Sending position update notifications.
+   - Sending closing notifications.
+   - Startup notifications.
+   - Reply-to-message threading.
+   - Telegram forum topic IDs.
+   - Message ID extraction.
+5. Inspect event handlers, timers, queues, and notification logic.
+6. Identify all existing inputs and configuration parameters.
+7. Identify any existing Python scripts or relay implementations.
+8. Inspect the VPS Python installation, Windows version, MT5 installation, and relevant network configuration where possible.
+
+Create a backup of every file before modifying it.
+
+Never overwrite the only copy of the original EA.
+
+Create an implementation plan and then execute it.
+
+---
+
+# 3. CRITICAL EXISTING NETWORK PROBLEM
+
+The current EA directly communicates with Telegram using MQL5 WebRequest.
+
+Existing diagnostics:
+
+    https://api.telegram.org | HTTP: 1009 | Error: 5203
+    https://www.google.com    | HTTP: 200  | Error: 0
+    https://github.com        | HTTP: 200  | Error: 0
+    https://core.telegram.org | HTTP: 1009 | Error: 5203
+
+Windows PowerShell successfully connects to Telegram over HTTPS.
+
+This suggests that Windows network connectivity works, but MT5's direct WebRequest communication with Telegram fails.
+
+Do not waste time repeatedly modifying the direct Telegram WebRequest implementation.
+
+The Python relay must handle all external Telegram communication.
+
+The EA should communicate exclusively with the local Python relay for Telegram delivery.
+
+The relay must independently verify Telegram connectivity and report meaningful errors.
+
+---
+
+# 4. PYTHON RELAY DEVELOPMENT
+
+Build a production-quality Python application.
+
+Preferred stack:
+
+- Python 3.11 or newer, subject to Windows Server compatibility.
+- FastAPI.
+- Uvicorn.
+- HTTPX.
+- SQLite.
+- Standard Python logging.
+- Pydantic for request validation.
+- Pytest for testing.
+
+Use a clean modular structure similar to:
+
+    telegram_relay/
+    │
+    ├── app/
+    │   ├── __init__.py
+    │   ├── main.py
+    │   ├── config.py
+    │   ├── telegram_client.py
+    │   ├── message_service.py
+    │   ├── database.py
+    │   ├── security.py
+    │   ├── schemas.py
+    │   └── logging_config.py
+    │
+    ├── tests/
+    ├── logs/
+    ├── data/
+    ├── .env.example
+    ├── requirements.txt
+    ├── install.bat
+    ├── start.bat
+    ├── stop.bat
+    ├── restart.bat
+    ├── healthcheck.bat
+    └── README.md
+
+Adapt the structure if the existing project requires a different arrangement.
+
+## 4.1 Relay API
+
+Implement these endpoints:
+
+### GET /health
+
+Return:
+- Application status.
+- Python version.
+- Relay uptime.
+- Telegram connectivity status.
+- Database connectivity.
+- Queue status.
+- Current time.
+
+### GET /telegram/test
+
+Perform a real Telegram connectivity test using the configured bot credentials.
+
+Do not expose the bot token in the response.
+
+### POST /send
+
+Accept text notification requests.
+
+Support:
+- Chat ID.
+- Message text.
+- HTML parse mode.
+- Telegram forum topic ID.
+- Reply-to-message ID.
+- Optional notification metadata.
+- Authentication secret.
+
+### POST /sendPhoto
+
+Accept screenshot/photo requests.
+
+Support:
+- Image binary upload.
+- Caption.
+- HTML caption formatting.
+- Chat ID.
+- Forum topic ID.
+- Reply-to-message ID.
+- Authentication secret.
+
+### GET /status/{request_id}
+
+Return the delivery status of a submitted request.
+
+### GET /logs
+
+Provide a protected diagnostic endpoint or equivalent local log access.
+
+The relay must reject malformed requests, invalid authentication, oversized payloads, and unsupported file types.
+
+---
+
+# 5. TELEGRAM API IMPLEMENTATION
+
+Implement the following Telegram Bot API methods:
+
+- sendMessage
+- sendPhoto
+- getMe
+
+Support:
+
+1. HTML formatting.
+2. UTF-8 and Unicode.
+3. Telegram message-length limits.
+4. Long-message splitting without breaking HTML tags where practical.
+5. Forum topic IDs using message_thread_id.
+6. Reply threading using reply_parameters.
+7. Actual Telegram message ID extraction.
+8. Telegram API error parsing.
+9. HTTP timeout handling.
+10. Connection failures.
+11. Rate-limit handling.
+12. Retry-After handling for HTTP 429.
+13. Exponential backoff for retryable errors.
+14. Persistent logging.
+
+Never report a message as successfully delivered unless Telegram confirms success.
+
+Never invent a Telegram message ID.
+
+If Telegram accepts a message but the response is lost, treat the result as ambiguous. Do not blindly retry in a way that can create duplicate notifications. Record the ambiguity and expose it for diagnosis.
+
+The relay should return the actual Telegram message ID whenever delivery succeeds.
+
+Example successful response:
+
+    {
+        "success": true,
+        "status": "delivered",
+        "message_id": 12345,
+        "chat_id": "-1001234567890"
+    }
+
+Example failure response:
+
+    {
+        "success": false,
+        "status": "failed",
+        "error": "Telegram API connection timeout"
+    }
+
+Do not return success merely because the request reached Python.
+
+---
+
+# 6. MESSAGE QUEUE AND RELIABILITY
+
+Implement a persistent SQLite-backed delivery queue.
+
+Requirements:
+
+- Store request ID.
+- Store creation timestamp.
+- Store message type.
+- Store delivery status.
+- Store retry count.
+- Store last error.
+- Store Telegram message ID after confirmed delivery.
+- Store relevant metadata.
+- Recover pending jobs after Python restarts.
+- Prevent accidental duplicate processing where possible.
+- Record permanent failures.
+- Implement controlled retry policies.
+- Preserve message ordering where required for related notifications.
+
+Important:
+
+The existing EA may depend on the Telegram message ID for reply threading.
+
+Therefore, the relay must not return a fake message ID or mark an asynchronous queued message as delivered.
+
+For requests requiring immediate message IDs, use synchronous delivery with a configurable timeout and return the actual result.
+
+If a request is queued for later delivery, return its request ID and queued status, not a fabricated Telegram message ID.
+
+Implement a clear delivery-state model:
+
+- received
+- processing
+- delivered
+- queued
+- failed
+- ambiguous
+
+---
+
+# 7. MODIFY THE EXISTING MQL5 EA
+
+This is one of the most important parts.
+
+Do not create an unrelated demo EA.
+
+Modify the existing EA while preserving its existing trading and notification behavior.
+
+Replace the direct Telegram network implementation with the Python relay.
+
+The EA should send requests to:
+
+    http://127.0.0.1:8765/send
+
+For screenshots:
+
+    http://127.0.0.1:8765/sendPhoto
+
+Add the local relay URL and authentication configuration as appropriate.
+
+Update the MT5 WebRequest allow-list instructions to include:
+
+    http://127.0.0.1:8765
+
+## 7.1 Preserve all existing functionality
+
+Do not remove or break:
+
+- Entry notifications.
+- Position update notifications.
+- Closing notifications.
+- Startup messages.
+- Screenshot generation.
+- Screenshot-on-entry.
+- Screenshot-on-update.
+- Screenshot-on-close.
+- HTML formatting.
+- Forum topic routing.
+- Reply-to-entry threading.
+- Message ID tracking.
+- Symbol filters.
+- Magic number filters.
+- Existing notification inputs.
+- Event queues.
+- Timer-based processing.
+- Deduplication.
+- Existing trade-related logic.
+
+Do not modify trade execution, order management, position management, stop-loss logic, take-profit logic, or risk management.
+
+The task is to repair the notification transport, not redesign the trading strategy.
+
+## 7.2 Screenshot support
+
+The existing EA supports screenshots.
+
+Preserve that functionality.
+
+Implement an efficient and reliable way to transfer screenshots from MQL5 to Python.
+
+Prefer binary multipart/form-data upload to avoid unnecessary base64 expansion.
+
+Python should receive the uploaded image and forward it to Telegram using sendPhoto.
+
+Do not silently disable screenshots.
+
+Handle:
+- Missing screenshot files.
+- File access errors.
+- Empty image files.
+- Oversized images.
+- Invalid image data.
+- Upload timeouts.
+- Telegram photo errors.
+
+If a screenshot fails, log the failure clearly and preserve the text notification whenever possible.
+
+## 7.3 Message ID compatibility
+
+Inspect the current EA's message ID handling.
+
+Preserve the behavior required to reply to the original entry notification when sending updates and closing notifications.
+
+The EA must receive and parse the actual Telegram message ID from the relay response.
+
+Do not break existing reply-to-entry threading.
+
+---
+
+# 8. SECURITY
+
+Implement security appropriate for a private VPS application.
+
+Requirements:
+
+1. Bind Python only to 127.0.0.1.
+2. Never expose port 8765 publicly.
+3. Use a separate relay authentication secret.
+4. Keep Telegram bot credentials in environment variables or a protected configuration file.
+5. Never hardcode real credentials into source code.
+6. Never commit .env files.
+7. Create .env.example with placeholders.
+8. Mask credentials in logs.
+9. Validate incoming request sizes.
+10. Validate file uploads.
+11. Reject unauthenticated requests.
+12. Use secure file permissions where practical.
+13. Never disable HTTPS certificate verification.
+14. Never expose bot tokens through health endpoints or error responses.
+
+The local relay should be accessible only to applications running on the VPS.
+
+Do not create unnecessary public firewall rules.
+
+---
+
+# 9. WINDOWS SERVER 2022 DEPLOYMENT
+
+Build a deployment process specifically for Windows Server 2022 x64.
+
+First inspect whether Python is installed.
+
+If Python is missing:
+- Provide a safe installation procedure.
+- Verify the installation.
+- Verify pip.
+- Create a virtual environment.
+- Install dependencies.
+
+Do not assume a fixed MT5 installation path.
+
+Detect the existing terminal executable and data directory where possible.
+
+Create scripts for:
+
+- Installation.
+- Dependency installation.
+- Configuration.
+- Starting the relay.
+- Stopping the relay.
+- Restarting the relay.
+- Health checking.
+- Viewing logs.
+- Running tests.
+
+## 9.1 Automatic startup
+
+Configure the Python relay to start automatically after VPS reboot.
+
+Use Windows Task Scheduler or a suitable Windows service wrapper.
+
+The relay must:
+- Start after system startup.
+- Restart after crashes.
+- Write persistent logs.
+- Recover pending queue entries.
+- Avoid launching multiple duplicate instances.
+
+MT5 also needs to start after VPS reboot.
+
+Important Windows limitation:
+
+MT5 is a desktop application. Do not assume that running it as a Windows service is reliable or supported.
+
+Configure MT5 using an appropriate interactive user session and Task Scheduler settings.
+
+Document the difference between:
+- Python relay running without a logged-in desktop.
+- MT5 terminal requiring an appropriate desktop session.
+
+Do not claim that MT5 will continue operating after logoff unless this has actually been verified on the VPS.
+
+Ensure Python starts before the EA begins sending notifications.
+
+Provide a startup health check and controlled restart mechanism.
+
+## 9.2 VPS stability
+
+Check:
+- Windows power settings.
+- Sleep and hibernation settings.
+- Disk space.
+- Available RAM.
+- CPU usage.
+- Network availability.
+- System clock synchronization.
+- Windows Firewall.
+- Python process health.
+- MT5 process health.
+
+Do not disable Windows security features unnecessarily.
+
+---
+
+# 10. LOGGING AND DIAGNOSTICS
+
+Implement separate logs for:
+
+- Python application.
+- Telegram API requests.
+- Successful deliveries.
+- Failed deliveries.
+- Retry attempts.
+- Screenshot uploads.
+- Authentication failures.
+- EA-to-relay requests.
+- Startup and shutdown.
+- Unexpected exceptions.
+
+Logs should include:
+- Timestamp.
+- Severity.
+- Request ID.
+- Notification type.
+- Error category.
+- Relevant HTTP status.
+- Delivery result.
+
+Never log full bot tokens or authentication secrets.
+
+Implement log rotation so that logs do not consume all VPS disk space.
+
+Provide a diagnostic command that checks:
+
+1. Python installation.
+2. Relay process.
+3. Localhost port 8765.
+4. Relay health endpoint.
+5. SQLite database.
+6. Telegram API connectivity.
+7. MT5 process.
+8. MT5 WebRequest configuration where verifiable.
+
+---
+
+# 11. TESTING
+
+Do not consider the project complete just because it compiles.
+
+Create automated tests for the Python application.
+
+Test:
+
+- Valid text message.
+- Invalid authentication.
+- Missing chat ID.
+- Empty message.
+- HTML formatting.
+- Unicode.
+- Forum topic ID.
+- Reply-to-message ID.
+- Screenshot upload.
+- Invalid image.
+- Oversized image.
+- Telegram API timeout.
+- Telegram HTTP 429.
+- Telegram HTTP 400.
+- Telegram HTTP 500.
+- Database failure.
+- Python restart recovery.
+- Duplicate request handling.
+- Message ID extraction.
+
+Mock Telegram API responses for automated unit tests.
+
+Then perform real integration tests on the VPS using the configured Telegram bot and destination.
+
+## 11.1 End-to-end tests
+
+Verify the complete flow:
+
+Test A:
+MT5 EA → Python relay → Telegram text message.
+
+Test B:
+MT5 EA → Python relay → Telegram screenshot.
+
+Test C:
+Entry notification → Telegram message ID returned to EA.
+
+Test D:
+Position update → reply to original entry notification.
+
+Test E:
+Closing notification → correct reply threading.
+
+Test F:
+VPS reboot → Python relay starts automatically.
+
+Test G:
+MT5 restarts → EA initializes and can send notifications.
+
+Test H:
+Temporary internet interruption → recovery after connectivity returns.
+
+Test I:
+Python relay crash → automatic restart and recovery.
+
+Record actual results. Do not fabricate successful tests.
+
+---
+
+# 12. ERROR HANDLING AND AUTONOMOUS DEBUGGING
+
+When something fails:
+
+1. Read the complete error.
+2. Identify the failing layer.
+3. Reproduce the problem.
+4. Inspect logs.
+5. Determine the root cause.
+6. Modify the implementation.
+7. Run the relevant test again.
+8. Confirm the fix.
+9. Document the result.
+
+Do not apply random fixes.
+
+Do not suppress exceptions without logging them.
+
+Do not use infinite retry loops.
+
+Do not introduce unnecessary dependencies.
+
+Do not change unrelated EA functionality.
+
+If a problem depends on external credentials, permissions, Telegram configuration, VPS provider restrictions, or an action that requires my approval, clearly identify that blocker instead of pretending it has been resolved.
+
+---
+
+# 13. PROJECT DOCUMENTATION
+
+Create a README containing:
+
+- System architecture.
+- Installation instructions.
+- Python setup.
+- Environment configuration.
+- Telegram bot configuration.
+- MT5 configuration.
+- WebRequest allow-list instructions.
+- Starting and stopping services.
+- Automatic startup configuration.
+- Troubleshooting.
+- Log locations.
+- Recovery procedures.
+- Security notes.
+- How to test the complete system.
+
+Also create a concise VPS operations guide with the exact commands I need to run.
+
+---
+
+# 14. ACCEPTANCE CRITERIA
+
+The project is complete only when:
+
+1. The Python relay runs on Windows Server 2022.
+2. The relay binds only to 127.0.0.1.
+3. MT5 communicates successfully with the local relay.
+4. Python communicates successfully with Telegram over HTTPS.
+5. Text notifications are delivered.
+6. Screenshots are delivered.
+7. Forum topic IDs work.
+8. Reply threading works.
+9. Actual Telegram message IDs are returned to the EA.
+10. Existing notification functionality is preserved.
+11. Python can recover after a crash.
+12. Pending queue entries recover after restart.
+13. Logs are persistent and useful.
+14. Credentials are protected.
+15. The system survives a VPS reboot, subject to the documented MT5 session requirements.
+16. Automated tests pass.
+17. Real end-to-end tests are recorded.
+
+---
+
+# 15. FINAL EXECUTION INSTRUCTIONS
+
+Work autonomously within the available project.
+
+Do not stop after writing a plan.
+
+Do not ask me to manually perform steps that you can safely execute yourself.
+
+Do not delete original files.
+
+Do not overwrite credentials or configuration without checking existing values.
+
+Do not invent test results.
+
+If an action requires my credentials or approval, prepare everything else first and clearly identify the one action needed.
+
+At the end, provide:
+
+1. Files created.
+2. Files modified.
+3. Original files backed up.
+4. Architecture implemented.
+5. Python dependencies installed.
+6. MT5 changes made.
+7. Security measures implemented.
+8. Tests executed and their actual results.
+9. Remaining errors or blockers.
+10. Exact commands to start, stop, restart, and diagnose the system.
+11. Exact steps to configure automatic startup on Windows Server 2022.
+
+**Primary objective: Build a reliable, secure, recoverable MT5-to-Telegram notification system that runs 24/7 on my Windows Server 2022 VPS without relying on direct MT5-to-Telegram HTTPS communication.**
