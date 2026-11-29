@@ -1,0 +1,7 @@
+{
+      "bot_token": "8181720885:AAF9JGmzGLIDtJW0QIcN6zSAANImQRhUZtQ",
+      "chat_id": "5805635806",
+      "track_algo_trades": true,
+      "track_custom_trades": true,
+      "algo_magic_number": 123456
+  }
