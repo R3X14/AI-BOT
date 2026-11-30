@@ -1,0 +1,1214 @@
+# MASTER DEVELOPMENT PROMPT: PRODUCTION-GRADE MULTI-TERMINAL MT5-TO-TELEGRAM BRIDGE
+
+## 1. ROLE AND OBJECTIVE
+
+Act as a Senior Quantitative Systems Developer, Expert MQL5 Developer, Python Backend Architect, Windows VPS Automation Engineer, and Software Reliability Engineer.
+
+Your task is to design, develop, test, and deliver a complete, production-grade, fault-tolerant **Multi-Terminal MT5-to-Telegram Bridge System**.
+
+The system must monitor multiple MetaTrader 5 terminals simultaneously on a Windows VPS, detect trade executions, capture chart screenshots, generate account-specific Telegram messages, and deliver them through a single centralized Python background service.
+
+This must be a fully functional implementation, not a demonstration or conceptual prototype.
+
+Do not merely generate files. Implement, compile where possible, execute tests, identify defects, fix them, and validate the complete system.
+
+### Primary Architecture
+
+Multiple MT5 Terminals → Individual TradeAlerts Directories → Centralized Python Watcher → Persistent Event Queue → Account-Specific Template Engine → Telegram Bot API.
+
+### Core Design Principles
+
+1. Reliability over unnecessary complexity.
+2. No silent event loss.
+3. No duplicate Telegram notifications under normal recovery conditions.
+4. Accurate trade execution and position lifecycle reporting.
+5. Screenshot integrity and validation.
+6. Independent configuration for every MT5 terminal.
+7. Automatic recovery after Python crashes, MT5 restarts, network failures, and VPS reboots.
+8. Minimal manual intervention.
+9. Modular, maintainable, well-documented code.
+10. Secure handling of credentials.
+
+---
+
+# 2. IMPORTANT EXISTING RESOURCE RESTRICTION
+
+I may provide an existing MT5 `.mq5` script.
+
+**Its ONLY permitted purpose is to reuse the existing BulletZone session-timing functions.**
+
+You must:
+
+- Inspect the provided source code.
+- Identify the exact BulletZone timing-related functions.
+- Understand their inputs, outputs, timezone handling, and session boundaries.
+- Reuse only those relevant functions if needed.
+- Preserve their original timing logic.
+- Avoid modifying their calculations.
+- Do not import unrelated trading logic.
+- Do not reuse its trade execution, signal generation, entry, exit, stop-loss, take-profit, or position management logic.
+- Do not allow the provided script to influence the architecture of the Telegram bridge.
+
+The Telegram bridge must remain an independent monitoring and notification system.
+
+If no existing script is provided, implement the bridge without BulletZone dependencies.
+
+---
+
+# 3. EXACT PROJECT STRUCTURE
+
+Create the following project:
+
+```text
+mt5-multi-telegram-bridge/
+│
+├── config.env
+├── accounts.json
+├── main.py
+├── requirements.txt
+├── start_bridge.bat
+├── stop_bridge.bat
+│
+├── mql5/
+│   └── TradeAlertBridge.mq5
+│
+├── data/
+│   ├── processed_events.json
+│   ├── pending_events/
+│   └── failed_events/
+│
+├── logs/
+│   └── .gitkeep
+│
+├── tests/
+│   ├── test_event_processing.py
+│   ├── test_deduplication.py
+│   ├── test_templates.py
+│   ├── test_telegram.py
+│   ├── test_file_integrity.py
+│   └── test_recovery.py
+│
+└── README.md
+```
+
+You may add additional modules if necessary, but keep the architecture clean.
+
+Do not unnecessarily put the entire Python application into one enormous file. Use modular components where they materially improve maintainability.
+
+---
+
+# 4. MQL5 EXPERT ADVISOR
+
+File:
+
+`mql5/TradeAlertBridge.mq5`
+
+Develop a complete, compilable MQL5 Expert Advisor.
+
+## 4.1 Configurable Inputs
+
+Implement:
+
+```cpp
+input string InpTerminalTag = "MT5_PERSONAL";
+
+input int InpScreenshotWidth = 1280;
+input int InpScreenshotHeight = 720;
+
+input bool InpCaptureOnOpen = true;
+input bool InpCaptureOnClose = true;
+input bool InpCaptureOnModify = false;
+
+input string InpSubfolder = "TradeAlerts";
+
+input bool InpIncludeScreenshot = true;
+
+input int InpScreenshotRetries = 3;
+
+input bool InpDebugMode = false;
+```
+
+Use sensible defaults.
+
+Validate all user-configurable inputs.
+
+## 4.2 Trade Event Detection
+
+Use:
+
+`OnTradeTransaction()`
+
+Handle relevant transaction types, especially:
+
+- TRADE_TRANSACTION_DEAL_ADD
+- TRADE_TRANSACTION_ORDER_UPDATE
+- TRADE_TRANSACTION_POSITION
+
+Do not assume that every transaction represents a new trade event.
+
+Use proper transaction filtering to avoid duplicate notifications.
+
+### Supported Events
+
+1. New position opened.
+2. Position partially closed.
+3. Position fully closed.
+4. Position reversed.
+5. Position stop-loss modified.
+6. Position take-profit modified.
+7. Stop-loss removed.
+8. Take-profit removed.
+
+Modification notifications must remain disabled by default.
+
+## 4.3 Accurate Trade Direction and Position Lifecycle
+
+This is a critical requirement.
+
+Never determine the original position direction simply from the latest deal direction.
+
+For example:
+
+- A BUY position is closed using a SELL deal.
+- The notification must say BUY POSITION CLOSED, not SELL POSITION CLOSED.
+
+Use appropriate MQL5 history and position properties, including:
+
+- DEAL_POSITION_ID
+- DEAL_ENTRY
+- DEAL_TYPE
+- DEAL_REASON
+- DEAL_VOLUME
+- DEAL_PRICE
+- DEAL_PROFIT
+- DEAL_COMMISSION
+- DEAL_SWAP
+- DEAL_TIME
+- DEAL_ORDER
+
+Handle:
+
+- DEAL_ENTRY_IN
+- DEAL_ENTRY_OUT
+- DEAL_ENTRY_INOUT
+- DEAL_ENTRY_OUT_BY
+
+Determine the original position direction using deal history and position lifecycle information.
+
+Support both:
+
+- Hedging accounts.
+- Netting accounts.
+
+Handle partial closures correctly.
+
+For reversals, distinguish between the closing component and the newly opened component.
+
+Do not assume that one deal always represents one complete position lifecycle.
+
+## 4.4 Metadata Extraction
+
+Each event must contain:
+
+```json
+{
+    "event_id": "UNIQUE_EVENT_ID",
+    "terminal_tag": "PERSONAL",
+    "account_number": 12345678,
+    "broker": "Broker Name",
+    "account_currency": "USD",
+    "account_margin_mode": "HEDGING",
+    "symbol": "XAUUSD",
+    "deal_ticket": 123456789,
+    "order_ticket": 123456789,
+    "position_id": 123456789,
+    "direction": "BUY",
+    "deal_direction": "SELL",
+    "event_type": "CLOSE",
+    "volume": 0.10,
+    "price": 2650.50,
+    "sl": 2640.00,
+    "tp": 2670.00,
+    "profit": 100.00,
+    "commission": -2.00,
+    "swap": -1.00,
+    "net_pnl": 97.00,
+    "balance": 10000.00,
+    "equity": 10097.00,
+    "server_time": "2026-11-30 19:00:00",
+    "screenshot": "PERSONAL_123456789.png",
+    "screenshot_status": "SUCCESS"
+}
+```
+
+The example is illustrative. Populate actual values dynamically.
+
+Additional requirements:
+
+- Use account currency.
+- Preserve correct numeric precision.
+- Handle missing SL/TP values.
+- Handle negative and positive PnL.
+- Do not fabricate unavailable metadata.
+- Clearly distinguish unavailable values from zero.
+- Use server time consistently.
+
+Calculate:
+
+`net_pnl = profit + commission + swap`
+
+Avoid double-counting commission or swap.
+
+For position-level PnL reporting, clearly distinguish deal-level and aggregated position-level values.
+
+## 4.5 Screenshot Capture
+
+Use:
+
+`ChartScreenShot()`
+
+Important: Do not blindly capture the EA's attached chart if the executed trade belongs to another symbol.
+
+Implement a configurable screenshot strategy.
+
+Preferred behavior:
+
+1. Identify the actual traded symbol.
+2. Capture the relevant symbol chart.
+3. Prefer the existing chart if it matches the traded symbol.
+4. Otherwise, create or use an appropriate chart context.
+5. Include screenshot timeframe and symbol metadata.
+6. Avoid interfering with the user's trading workspace.
+
+Use:
+
+- ChartRedraw()
+- ChartScreenShot()
+
+### Screenshot Reliability
+
+Implement:
+
+- Screenshot generation retries.
+- Return-value validation.
+- File existence checks.
+- Nonzero file-size checks.
+- Screenshot timeout handling.
+- Clear error logging.
+
+Do not assume ChartRedraw guarantees a fully rendered screenshot.
+
+If screenshot generation fails:
+
+- Record `screenshot_status = FAILED`.
+- Preserve the trade event.
+- Follow the configured screenshot fallback policy.
+- Never silently discard the trade notification.
+
+Default behavior should be to send a text-only alert when screenshots fail.
+
+## 4.6 Atomic File Handoff
+
+Use the following sequence:
+
+1. Generate a unique event ID.
+2. Generate the screenshot.
+3. Validate screenshot completion.
+4. Write metadata to a temporary JSON file.
+5. Flush and close the file.
+6. Atomically rename `.tmp` to `.json`.
+
+Example:
+
+```text
+TradeAlerts/
+│
+├── PERSONAL_XAUUSD_123456789.png
+├── PERSONAL_XAUUSD_123456789.json
+```
+
+Use collision-resistant event identifiers.
+
+Include account identity, event identifier, and timestamp.
+
+The Python service must never process `.tmp` files.
+
+Implement safe file cleanup and ensure the EA does not overwrite an existing event.
+
+---
+
+# 5. ACCOUNTS CONFIGURATION
+
+File:
+
+`accounts.json`
+
+The configuration must support unlimited practical MT5 terminal registrations.
+
+Provide two working example configurations.
+
+## Account 1: PERSONAL
+
+Compact personal-style message.
+
+Example header:
+
+👑 PERSONAL ACCOUNT | XAUUSD BUY
+
+## Account 2: SECONDARY / FUNDED
+
+Detailed institutional-style message.
+
+Example header:
+
+🏦 TERMINAL #2 [FUNDED] | EXECUTION REPORT
+
+### Required Schema
+
+```json
+{
+  "accounts": [
+    {
+      "name": "personal_main",
+      "enabled": true,
+      "terminal_tag": "PERSONAL",
+      "account_number": "12345678",
+      "mt5_files_dir": "C:/MT5/Terminal1/MQL5/Files/TradeAlerts",
+      "custom_chat_id": null,
+      "custom_bot_token": null,
+      "open_template": "...",
+      "close_template": "...",
+      "modify_template": "..."
+    },
+    {
+      "name": "secondary_account",
+      "enabled": true,
+      "terminal_tag": "FUNDED_1",
+      "account_number": null,
+      "mt5_files_dir": "C:/MT5/Terminal2/MQL5/Files/TradeAlerts",
+      "custom_chat_id": null,
+      "custom_bot_token": null,
+      "open_template": "...",
+      "close_template": "...",
+      "modify_template": "..."
+    }
+  ]
+}
+```
+
+These paths and credentials are examples, not actual working credentials.
+
+### Configuration Requirements
+
+- Each terminal must have a unique terminal tag.
+- Validate duplicate terminal tags.
+- Validate duplicate directory mappings.
+- Support optional account-number validation.
+- Support custom bot tokens.
+- Support custom Chat IDs.
+- Fall back to global credentials.
+- Support disabling individual terminals.
+- Validate templates during startup.
+- Support configuration reload without unnecessarily restarting the service.
+
+Never expose bot tokens in logs or Telegram messages.
+
+---
+
+# 6. TEMPLATE ENGINE
+
+Implement account-specific HTML templates.
+
+Supported placeholders:
+
+### General
+
+```text
+{terminal_tag}
+{account_number}
+{broker}
+{account_currency}
+{symbol}
+{direction}
+{deal_direction}
+{direction_emoji}
+{event_type}
+{volume}
+{price}
+{sl}
+{tp}
+{time}
+{server_time}
+```
+
+### Account Statistics
+
+```text
+{balance}
+{equity}
+{margin}
+{free_margin}
+```
+
+### Closing Statistics
+
+```text
+{profit}
+{commission}
+{swap}
+{net_pnl}
+{pnl_emoji}
+```
+
+### Screenshot Information
+
+```text
+{screenshot_status}
+{timeframe}
+```
+
+Provide sensible defaults for optional values.
+
+### Formatting Requirements
+
+Use Telegram HTML parse mode.
+
+Escape dynamic user/account data to prevent malformed HTML.
+
+Validate:
+
+- Missing placeholders.
+- Invalid HTML.
+- Telegram message length.
+- Unsupported formatting.
+- Empty templates.
+
+Support separate templates for:
+
+- OPEN
+- CLOSE
+- MODIFY
+
+Create visually distinct default templates for both example accounts.
+
+---
+
+# 7. PYTHON CENTRALIZED WATCHER ENGINE
+
+Main file:
+
+`main.py`
+
+Use modular internal classes or separate modules as appropriate.
+
+Recommended architecture:
+
+```text
+ConfigurationManager
+AccountRegistry
+DirectoryWatcher
+FilePairValidator
+EventParser
+EventDeduplicator
+PersistentEventQueue
+TemplateEngine
+TelegramClient
+RetryManager
+Logger
+RecoveryManager
+HealthMonitor
+```
+
+## 7.1 Configuration
+
+File:
+
+`config.env`
+
+Required variables:
+
+```env
+DEFAULT_BOT_TOKEN=
+DEFAULT_CHAT_ID=
+
+DELETE_AFTER_SEND=true
+
+RETRY_ATTEMPTS=5
+RETRY_BASE_DELAY=2
+RETRY_MAX_DELAY=120
+
+POLL_INTERVAL_SECONDS=0.5
+
+CONNECTION_TIMEOUT=10
+READ_TIMEOUT=30
+
+FILE_STABILITY_CHECKS=3
+FILE_STABILITY_INTERVAL=0.5
+
+MAX_PENDING_EVENTS=10000
+
+LOG_LEVEL=INFO
+LOG_MAX_BYTES=10485760
+LOG_BACKUP_COUNT=5
+```
+
+Use `python-dotenv`.
+
+Validate all required configuration.
+
+Never print secrets.
+
+## 7.2 Directory Monitoring
+
+Use watchdog.
+
+Implement:
+
+- Multi-directory monitoring.
+- Recursive monitoring only where required.
+- PollingObserver fallback.
+- Periodic reconciliation scan.
+- Duplicate notification suppression.
+- Safe watcher recovery.
+
+Do not depend exclusively on filesystem events.
+
+Windows VPS environments can occasionally miss notifications.
+
+A periodic directory scan must recover missed events.
+
+## 7.3 Directory Validation
+
+For every enabled account:
+
+1. Validate its MT5 directory.
+2. Verify that the directory belongs to the intended terminal.
+3. Create `TradeAlerts` only when the parent `MQL5/Files` directory exists.
+4. Report invalid paths clearly.
+5. Continue monitoring other valid terminals when one terminal fails.
+
+Do not silently create arbitrary directory trees for incorrectly configured paths.
+
+## 7.4 File Pair Validation
+
+Before processing an event:
+
+- Wait for JSON availability.
+- Parse JSON safely.
+- Locate the corresponding PNG.
+- Check file existence.
+- Check file-size stability.
+- Verify image format.
+- Reject corrupted metadata.
+- Enforce configurable timeouts.
+
+If the screenshot is missing or invalid, apply the configured text-only fallback.
+
+Never delete incomplete events immediately.
+
+Move unrecoverable files to the failed-event directory with diagnostic information.
+
+## 7.5 Persistent Event Queue
+
+Implement a durable event-processing mechanism.
+
+Use SQLite as the primary persistent queue and deduplication store.
+
+Do not rely exclusively on an in-memory Python dictionary or JSON file.
+
+Suggested states:
+
+```text
+DISCOVERED
+VALIDATED
+PENDING
+SENDING
+SENT
+FAILED
+```
+
+Requirements:
+
+- Unique event ID.
+- Account association.
+- Persistent delivery state.
+- Retry count.
+- Last error.
+- Creation timestamp.
+- Last attempt timestamp.
+- Telegram message ID when available.
+
+On restart:
+
+1. Load pending events.
+2. Recover interrupted SENDING events.
+3. Reconcile filesystem contents.
+4. Check event IDs against the persistent database.
+5. Resume unsent notifications.
+
+Do not mark an event as SENT before Telegram confirms successful delivery.
+
+### Exactly-Once Delivery Limitation
+
+Telegram's sendPhoto API does not provide a general idempotency key.
+
+Therefore, absolute exactly-once delivery cannot be guaranteed if the connection fails after Telegram accepts a message but before the client receives confirmation.
+
+Implement the strongest practical at-least-once delivery strategy with persistent state, duplicate suppression, and explicit handling of uncertain delivery outcomes.
+
+Do not falsely claim mathematically guaranteed exactly-once delivery.
+
+## 7.6 Telegram Delivery
+
+Use:
+
+`https://api.telegram.org/bot<TOKEN>/sendPhoto`
+
+Use:
+
+- `requests`
+- `parse_mode=HTML`
+- Proper connection timeout.
+- Proper read timeout.
+- Multipart image upload.
+- Correct Telegram response validation.
+
+### Error Handling
+
+| Condition | Action |
+|---|---|
+| HTTP 429 | Respect Telegram retry_after |
+| HTTP 500–599 | Exponential backoff |
+| Connection timeout | Retry |
+| DNS failure | Retry |
+| Invalid token | Permanent configuration error |
+| Invalid Chat ID | Permanent routing error |
+| Invalid HTML | Log formatting failure |
+| Missing screenshot | Text-only fallback |
+| Oversized image | Configurable fallback |
+| Network interruption | Preserve event and retry |
+
+Use exponential backoff with a maximum delay and jitter.
+
+Do not block the entire event-processing pipeline because one terminal fails.
+
+## 7.7 Telegram Startup Message
+
+On successful startup, send:
+
+```text
+🟢 MULTI-MT5 BRIDGE ONLINE
+
+System Status: OPERATIONAL
+
+Monitored Terminals:
+1. PERSONAL
+2. FUNDED_1
+
+Event Queue: READY
+Telegram API: CONNECTED
+Watcher: ACTIVE
+Database: HEALTHY
+
+Server Time: ...
+```
+
+Only list terminals that are actually validated and monitored.
+
+Do not claim that a terminal is operational merely because its path exists.
+
+## 7.8 Logging
+
+Implement rotating logs.
+
+Location:
+
+`logs/bridge.log`
+
+Record:
+
+- Startup and shutdown.
+- Terminal registration.
+- Directory validation.
+- New event discovery.
+- Screenshot validation.
+- Duplicate detection.
+- Template rendering.
+- Telegram delivery.
+- Retry attempts.
+- API failures.
+- Database failures.
+- Recovery operations.
+
+Never log:
+
+- Full bot tokens.
+- Sensitive credentials.
+- Unnecessary account secrets.
+
+Use meaningful timestamps and severity levels.
+
+---
+
+# 8. WINDOWS VPS RELIABILITY
+
+Target environment:
+
+- Windows Server VPS.
+- Multiple simultaneous MT5 installations.
+- Python background service.
+- 24/7 operation.
+
+Implement:
+
+### Startup
+
+`start_bridge.bat`
+
+Requirements:
+
+- Change to project directory.
+- Verify Python availability.
+- Verify virtual environment.
+- Install dependencies only when necessary.
+- Start the service.
+- Preserve console diagnostics.
+- Return meaningful exit codes.
+
+### Shutdown
+
+`stop_bridge.bat`
+
+Implement graceful shutdown.
+
+- Stop accepting new work.
+- Finish or preserve active jobs.
+- Commit database state.
+- Stop directory observers.
+- Flush logs.
+- Exit safely.
+
+Do not kill Python processes indiscriminately.
+
+### Auto-start
+
+Document Windows Task Scheduler configuration.
+
+The service should:
+
+- Start after Windows reboot.
+- Run under an appropriate Windows account.
+- Restart after unexpected termination.
+- Use the correct working directory.
+- Have access to every MT5 directory.
+- Have network access.
+
+### RDP Screenshot Reliability
+
+Document a reliable Windows VPS procedure covering:
+
+- RDP disconnection.
+- `tscon` usage where appropriate.
+- Console session handling.
+- Display initialization.
+- GPU rendering.
+- MT5 chart visibility.
+- Screenshot validation.
+
+Do not claim that `tscon` alone guarantees screenshots.
+
+Provide diagnostic and recovery procedures for black screenshots.
+
+---
+
+# 9. SECURITY REQUIREMENTS
+
+Implement:
+
+- Environment-based secret management.
+- No hardcoded Telegram credentials.
+- No credential exposure in logs.
+- Safe path validation.
+- Safe JSON parsing.
+- Input validation.
+- Restricted file access where practical.
+- Database integrity checks.
+- Safe error reporting.
+
+Add `config.env` to `.gitignore` if a Git repository is initialized.
+
+Provide a safe example configuration without real secrets.
+
+---
+
+# 10. TESTING AND VALIDATION
+
+Create automated tests using pytest.
+
+At minimum, test the following scenarios:
+
+### Functional Tests
+
+1. One MT5 terminal.
+2. Two MT5 terminals simultaneously.
+3. Different message templates.
+4. Different Telegram Chat IDs.
+5. Different Telegram bot tokens.
+6. Opening trade notification.
+7. Closing trade notification.
+8. Partial position closure.
+9. Full position closure.
+10. Position reversal.
+11. Modification notifications.
+
+### Reliability Tests
+
+12. Duplicate filesystem notifications.
+13. Simultaneous event creation.
+14. Incomplete PNG/JSON pair.
+15. Corrupted JSON.
+16. Corrupted PNG.
+17. Missing screenshot.
+18. Python restart with pending events.
+19. MT5 restart during event generation.
+20. Internet disconnection during delivery.
+21. Telegram HTTP 429.
+22. Telegram HTTP 500.
+23. Invalid Telegram token.
+24. Invalid Chat ID.
+25. Database recovery.
+26. Windows VPS reboot recovery.
+
+### Screenshot Tests
+
+Validate:
+
+- Correct file extension.
+- Correct image format.
+- Nonzero file size.
+- Correct symbol metadata.
+- Correct screenshot dimensions.
+- Screenshot failure fallback.
+
+### Testing Restrictions
+
+Do not execute real trades.
+
+Use mocked MT5 event data, test files, mocked Telegram API responses, and isolated test directories.
+
+Never send test messages to actual user accounts unless explicitly configured for testing.
+
+For MQL5:
+
+- Verify compilation in MetaEditor where available.
+- Do not claim successful compilation if MetaEditor is unavailable.
+- Provide a precise manual compilation checklist.
+- Fix all identifiable compilation errors before delivery.
+
+---
+
+# 11. README: A100 FLIGHT MANUAL
+
+Write a comprehensive, zero-ambiguity installation and operation guide.
+
+Use a professional aviation-style manual structure.
+
+Include the following sections:
+
+## Section 1: System Architecture
+
+ASCII architecture diagram.
+
+Explain the role of each component.
+
+## Section 2: Pre-Flight Checklist
+
+- Windows VPS requirements.
+- Python installation.
+- Add Python to PATH.
+- Python version verification.
+- MT5 installation.
+- MetaEditor availability.
+- Required Windows permissions.
+
+## Section 3: Telegram Configuration
+
+Explain:
+
+- Creating a bot using @BotFather.
+- Getting a personal Chat ID.
+- Getting a group Chat ID.
+- Getting a channel Chat ID.
+- Adding bots to groups.
+- Bot administrator permissions for channels.
+- Using one bot versus separate bots.
+- Credential security.
+
+## Section 4: Multiple MT5 Data Directories
+
+Explain:
+
+1. Open each MT5 terminal.
+2. Select File → Open Data Folder.
+3. Identify its unique terminal directory.
+4. Navigate to MQL5/Files.
+5. Register the correct directory in accounts.json.
+6. Verify each terminal independently.
+
+## Section 5: Installing the EA
+
+Explain:
+
+- Copying TradeAlertBridge.mq5.
+- Opening MetaEditor.
+- Compiling using F7.
+- Attaching EA to a chart.
+- Enabling Algo Trading.
+- Configuring unique terminal tags.
+- Enabling required permissions.
+- Verifying file generation.
+
+## Section 6: Message Customization
+
+Provide a complete placeholder reference table.
+
+Include examples for both default account templates.
+
+Explain how to register additional terminals.
+
+## Section 7: Launching the Bridge
+
+Explain:
+
+- Creating the virtual environment.
+- Installing dependencies.
+- Configuring config.env.
+- Configuring accounts.json.
+- Running start_bridge.bat.
+- Reading startup diagnostics.
+- Verifying Telegram delivery.
+
+## Section 8: 24/7 VPS Deployment
+
+Provide exact Windows Task Scheduler configuration.
+
+Explain restart policies, permissions, working directories, and automatic startup.
+
+## Section 9: Troubleshooting
+
+Cover:
+
+- Telegram HTTP 1009.
+- MT5 WebRequest errors.
+- Telegram HTTP 429.
+- HTTP 5203 and network-related failures.
+- Missing charts.
+- Black screenshots.
+- Incorrect terminal paths.
+- Missing notifications.
+- Duplicate notifications.
+- Python crashes.
+- Database errors.
+- Invalid credentials.
+- File permission problems.
+
+For each issue, explain:
+
+1. Symptoms.
+2. Likely cause.
+3. Diagnostic procedure.
+4. Exact corrective action.
+
+## Section 10: Scaling
+
+Explain how to add the 3rd, 4th, 5th, or additional MT5 terminals without modifying Python source code.
+
+Only configuration changes and EA installation should normally be required.
+
+## Section 11: Maintenance
+
+Document:
+
+- Log rotation.
+- Database backups.
+- Failed event inspection.
+- Pending queue inspection.
+- Configuration backups.
+- Updating Python dependencies.
+- Safe upgrades.
+- Disaster recovery.
+
+---
+
+# 12. IMPLEMENTATION WORKFLOW
+
+Follow this development sequence.
+
+### Phase 1: Inspect
+
+Inspect the existing project directory and all provided source files.
+
+Do not overwrite unrelated files.
+
+Identify reusable BulletZone timing functions, if an existing script has been provided.
+
+### Phase 2: Architecture
+
+Design the complete event flow.
+
+Define:
+
+- Event schema.
+- Unique event identification.
+- File naming.
+- Directory mapping.
+- Database schema.
+- Queue state transitions.
+- Retry policies.
+- Error handling.
+
+### Phase 3: MQL5 Development
+
+Implement the complete EA.
+
+Validate:
+
+- Transaction detection.
+- Position direction.
+- Partial closures.
+- Screenshot capture.
+- Metadata accuracy.
+- Atomic file handoff.
+
+### Phase 4: Python Development
+
+Implement:
+
+- Configuration manager.
+- Directory watcher.
+- File-pair validator.
+- Event parser.
+- SQLite event queue.
+- Deduplication.
+- Template engine.
+- Telegram client.
+- Retry manager.
+- Recovery manager.
+- Logging.
+
+### Phase 5: Integration
+
+Test the entire MT5-to-Python-to-Telegram pipeline with simulated events.
+
+### Phase 6: Testing
+
+Run automated tests.
+
+Fix discovered issues.
+
+Do not ignore failing tests.
+
+### Phase 7: Documentation
+
+Generate the complete A100 Flight Manual.
+
+### Phase 8: Final Audit
+
+Review the entire codebase.
+
+Check:
+
+- Missing imports.
+- Incorrect paths.
+- Race conditions.
+- Database transaction safety.
+- Unhandled exceptions.
+- Infinite retry loops.
+- Resource leaks.
+- Credential exposure.
+- Incomplete shutdown.
+- Duplicate event handling.
+- Incorrect trade calculations.
+
+---
+
+# 13. STRICT DEVELOPMENT RULES
+
+1. Do not generate pseudocode.
+2. Do not use TODO comments.
+3. Do not leave essential functionality unimplemented.
+4. Do not invent MT5 APIs or functions.
+5. Use valid MQL5 syntax.
+6. Use type-safe Python code.
+7. Use modular architecture.
+8. Handle exceptions explicitly.
+9. Do not suppress errors silently.
+10. Do not fabricate test results.
+11. Do not claim successful compilation without actual compilation.
+12. Do not execute real trades.
+13. Do not expose credentials.
+14. Do not remove existing project files without permission.
+15. Do not change the specified architecture without explaining the engineering reason.
+16. Preserve all pending events during shutdown and recovery.
+17. Prioritize data integrity over automatic file deletion.
+18. Use configurable limits rather than arbitrary hardcoded restrictions.
+19. Make the system extensible for future MT5 terminals.
+20. Do not stop after generating files; perform the available validation.
+
+---
+
+# 14. FINAL DELIVERY REQUIREMENTS
+
+At completion, provide:
+
+1. Complete project folder.
+2. Fully implemented MQL5 EA.
+3. Complete Python application.
+4. Working accounts.json examples.
+5. Safe config.env example.
+6. requirements.txt with compatible pinned dependencies.
+7. Windows startup and shutdown scripts.
+8. SQLite database initialization.
+9. Automated test suite.
+10. Complete A100 Flight Manual.
+11. Test execution report.
+12. Known limitations.
+13. Manual steps requiring MetaEditor or VPS access.
+
+Provide a final status table:
+
+| Component | Status |
+|---|---|
+| MQL5 EA | |
+| Python Watcher | |
+| Multi-Terminal Monitoring | |
+| Screenshot Capture | |
+| Trade Direction Detection | |
+| Partial Closure Detection | |
+| Telegram Integration | |
+| Custom Templates | |
+| Persistent Queue | |
+| Duplicate Protection | |
+| Recovery System | |
+| Windows Auto-Start | |
+| Automated Tests | |
+| Documentation | |
+
+Use these statuses:
+
+- PASS
+- FAIL
+- NOT TESTED
+- REQUIRES MANUAL VALIDATION
+
+Never mark an untested component as PASS.
+
+## FINAL OBJECTIVE
+
+Deliver a dependable 24/7 Multi-Terminal MT5-to-Telegram notification infrastructure suitable for running multiple personal, demo, and funded trading accounts on a Windows VPS.
+
+The system must prioritize accurate execution reporting, screenshot integrity, persistent event recovery, account isolation, and reliable Telegram delivery.
+
+Build the actual software. Test it. Fix it. Document it.
+
+Do not stop at generating code.
