@@ -1,0 +1,833 @@
+# PROJECT: DEVELOPING BULLET ZONE BREAKOUT STRATEGY (MT5 / MQL5)
+
+## 1. ROLE AND OBJECTIVE
+
+Act as a senior quantitative trading systems developer, professional MQL5 engineer, and algorithmic trading strategy architect.
+
+Your task is to develop a new, independent, fully functional Expert Advisor (EA) for MetaTrader 5 using MQL5.
+
+I will provide an existing MT5/MQL5 script when submitting this prompt.
+
+IMPORTANT: The provided script is ONLY a REFERENCE for extracting Bullet Zone session timings and the associated timing functions.
+
+You must use that script exclusively to understand and reproduce:
+
+- Bullet Zone session start times.
+- Bullet Zone session end times.
+- Session identification.
+- Timezone conversion.
+- Broker server time to the relevant session time conversion.
+- DST handling, if implemented.
+- Any helper functions strictly necessary to determine when each Bullet Zone starts and ends.
+
+DO NOT reuse the original script's trading strategy, entry conditions, exit conditions, position management, volume profile calculations, POC, VAH, VAL, or unrelated functionality.
+
+DO NOT copy the original EA and simply modify its trading logic.
+
+The new EA must implement an entirely new trading strategy described below, using only the original script's Bullet Zone timing infrastructure.
+
+The objective is to trade inside the DEVELOPING TIME WINDOW of each Bullet Zone using a 3-minute candle breakout structure.
+
+The strategy must be independently testable, backtestable, configurable, and suitable for live trading on Exness MT5.
+
+---
+
+# 2. TECHNOLOGY AND TRADING ENVIRONMENT
+
+Platform: MetaTrader 5  
+Programming Language: MQL5  
+Instrument: GOLD  
+Broker: Exness  
+Execution: Market Orders  
+Strategy Timeframe: M3 (3-minute candles)
+
+IMPORTANT:
+
+The EA must independently retrieve and process M3 historical and live market data.
+
+It must work correctly regardless of the chart timeframe to which the EA is attached.
+
+For example:
+- M1 chart: Process M3 strategy data.
+- M5 chart: Process M3 strategy data.
+- M15 chart: Process M3 strategy data.
+- M30 chart: Process M3 strategy data.
+
+Never depend on the chart's current timeframe for strategy calculations.
+
+Use the appropriate MQL5 timeframe and data retrieval mechanisms.
+
+---
+
+# 3. CORE STRATEGY CONCEPT
+
+We will trade inside the developing Bullet Zone formation period.
+
+We will NOT wait for the Bullet Zone to finish developing.
+
+As soon as a Bullet Zone starts, the EA must begin monitoring the M3 candles.
+
+Both BUY and SELL setups are permitted inside every Bullet Zone.
+
+The direction of the trade must be determined entirely by the M3 breakout structure, not by whether the Bullet Zone is bullish or bearish.
+
+For example:
+
+- Bullish Bullet Zone: BUY and SELL setups permitted.
+- Bearish Bullet Zone: BUY and SELL setups permitted.
+
+The original Bullet Zone directional classification is not required for this strategy.
+
+---
+
+# 4. BUY ENTRY LOGIC
+
+Implement the following sequence precisely.
+
+### STEP 1: Detect Bullet Zone initiation
+
+When a new Bullet Zone formation period begins:
+
+- Identify its exact start time using the timing functions extracted from the provided reference script.
+- Initialize a new independent strategy state for that Bullet Zone.
+- Begin monitoring M3 candles.
+
+### STEP 2: Identify the first eligible M3 candle
+
+Wait for the first M3 candle that CLOSES after the Bullet Zone has started.
+
+IMPORTANT:
+
+The first eligible candle does not necessarily need to have opened at the Bullet Zone start time.
+
+It must be the first M3 candle whose closing time is strictly later than the Bullet Zone start time.
+
+Do not use an incomplete candle.
+
+Once this candle closes, record:
+
+- First Candle High.
+- First Candle Low.
+- First Candle Open Time.
+- First Candle Close Time.
+
+These values must remain unchanged throughout that setup.
+
+### STEP 3: Wait for bullish breakout confirmation
+
+After recording the first candle's High and Low:
+
+Wait for any subsequent fully closed M3 candle satisfying:
+
+Candle Close > First Candle High
+
+The first candle satisfying this condition becomes the BUY confirmation candle.
+
+Record:
+
+- Confirmation Candle High.
+- Confirmation Candle Low.
+- Confirmation Candle Open Time.
+- Confirmation Candle Close Time.
+
+IMPORTANT:
+
+Use the FIRST qualifying confirmation candle.
+
+Do not replace it with subsequent qualifying candles.
+
+### STEP 4: Wait for actual entry trigger
+
+After the confirmation candle has CLOSED, begin monitoring live market ticks.
+
+BUY entry condition:
+
+Live Ask Price > Confirmation Candle High.
+
+When this condition becomes true:
+
+- Execute a market BUY order.
+- Use the configured risk percentage for position sizing.
+- Calculate SL and TP according to the risk management rules below.
+
+CRITICAL:
+
+Do not trigger an entry using historical price movement that occurred before the confirmation candle closed.
+
+The breakout must occur AFTER confirmation.
+
+Do not use future candle information or look-ahead logic.
+
+The confirmation candle itself must not retroactively trigger an entry.
+
+---
+
+# 5. SELL ENTRY LOGIC
+
+Implement the exact opposite of the BUY logic.
+
+### STEP 1
+Detect Bullet Zone initiation.
+
+### STEP 2
+Wait for the first eligible M3 candle to close after Bullet Zone initiation.
+
+Record:
+
+- First Candle High.
+- First Candle Low.
+
+### STEP 3
+Wait for a subsequent fully closed M3 candle satisfying:
+
+Candle Close < First Candle Low
+
+The first qualifying candle becomes the SELL confirmation candle.
+
+Record:
+
+- Confirmation Candle High.
+- Confirmation Candle Low.
+
+### STEP 4
+After the confirmation candle closes, monitor live market ticks.
+
+SELL entry condition:
+
+Live Bid Price < Confirmation Candle Low.
+
+When this condition becomes true:
+
+- Execute a market SELL order.
+- Calculate SL and TP using the configured risk management system.
+
+The confirmation candle must not retroactively trigger the entry.
+
+---
+
+# 6. ENTRY EXECUTION AND PRICE PRECISION
+
+Use market execution.
+
+BUY:
+- Monitor Ask price.
+- Trigger when Ask breaks above the confirmation candle's High.
+
+SELL:
+- Monitor Bid price.
+- Trigger when Bid breaks below the confirmation candle's Low.
+
+Use actual executable Bid/Ask prices.
+
+Do not use candle Close as a substitute for live breakout execution.
+
+Account for:
+
+- Symbol digits.
+- Tick size.
+- Point size.
+- Minimum volume.
+- Maximum volume.
+- Volume step.
+- Broker stop-level restrictions.
+- Freeze-level restrictions.
+- Spread.
+- Slippage/deviation.
+
+Normalize prices and volume according to the broker's symbol specifications.
+
+If the order is rejected, log the exact server retcode and reason.
+
+Do not silently assume that an order was executed successfully.
+
+---
+
+# 7. STOP LOSS LOGIC
+
+Use the opposite extreme of the FIRST eligible M3 candle.
+
+BUY:
+
+SL = First Candle Low.
+
+SELL:
+
+SL = First Candle High.
+
+IMPORTANT:
+
+The stop loss must be calculated from the original first candle, not from the confirmation candle.
+
+Do not dynamically modify the SL.
+
+Do not trail the SL.
+
+Do not move the SL to breakeven.
+
+The initial SL must remain fixed unless a broker-required correction is necessary before order placement.
+
+If the SL is invalid because of broker stop-distance restrictions, do not silently widen or modify it.
+
+Reject the trade and log the reason.
+
+---
+
+# 8. TAKE PROFIT LOGIC
+
+Initial Risk-to-Reward Ratio:
+
+1:2.
+
+Calculate the actual risk using the executed entry price and SL.
+
+BUY:
+
+Risk = Entry Price - SL
+
+TP = Entry Price + (Risk × RR)
+
+SELL:
+
+Risk = SL - Entry Price
+
+TP = Entry Price - (Risk × RR)
+
+The RR must be configurable through EA inputs.
+
+Default:
+
+RR = 2.0
+
+The system must support testing different ratios without modifying source code.
+
+Examples:
+
+- 1:1
+- 1:1.5
+- 1:2
+- 1:2.5
+- 1:3
+
+Use the actual execution price when calculating the final TP.
+
+Account for execution price differences and broker constraints.
+
+---
+
+# 9. RISK MANAGEMENT AND POSITION SIZING
+
+Use percentage-based risk management.
+
+Provide an input:
+
+Risk_Percentage = 1.0
+
+The position size must be calculated using:
+
+- Account balance or equity, selectable through an input.
+- Configured risk percentage.
+- Actual entry price.
+- Stop-loss distance.
+- Symbol tick size.
+- Symbol tick value.
+- Contract specifications.
+- Broker volume constraints.
+
+Do not calculate lot size using simplistic point-value assumptions.
+
+Use an accurate monetary risk calculation.
+
+Normalize the resulting volume to the broker's permitted volume step.
+
+If the minimum permitted lot size would exceed the configured risk percentage, skip the trade rather than silently increasing risk.
+
+Log:
+
+- Calculated risk amount.
+- Calculated stop distance.
+- Calculated lot size.
+- Expected monetary loss at SL.
+
+---
+
+# 10. SETUP INVALIDATION
+
+For BUY:
+
+If an M3 candle closes BELOW the First Candle Low before the BUY entry triggers, invalidate the BUY setup.
+
+For SELL:
+
+If an M3 candle closes ABOVE the First Candle High before the SELL entry triggers, invalidate the SELL setup.
+
+IMPORTANT:
+
+A temporary intrabar movement beyond the first candle's opposite extreme must not invalidate the setup.
+
+Invalidation requires a fully CLOSED M3 candle.
+
+Once invalidated, that particular setup must not trigger later.
+
+The EA may continue monitoring the same Bullet Zone for a valid opposite-direction setup, provided no trade has been executed in that zone.
+
+---
+
+# 11. TRADE LIMIT: ONE TRADE PER BULLET ZONE
+
+This is a strict requirement.
+
+Only ONE successful trade execution is permitted per Bullet Zone.
+
+This applies regardless of direction.
+
+Examples:
+
+- BUY executes first: No additional BUY or SELL trades in that zone.
+- SELL executes first: No additional SELL or BUY trades in that zone.
+
+Once a trade is successfully executed:
+
+- Mark the Bullet Zone as TRADED.
+- Disable all further entries for that zone.
+- Do not reset the trade allowance until a genuinely new Bullet Zone begins.
+
+A rejected order does not count as an executed trade.
+
+Prevent duplicate orders caused by repeated ticks or repeated event processing.
+
+Use persistent zone identification and trade-state management.
+
+---
+
+# 12. BULLET ZONE LIFECYCLE
+
+Use the timing functions extracted from the provided reference script.
+
+### When a Bullet Zone starts:
+
+- Initialize its state.
+- Start monitoring eligible M3 candles.
+- Allow BUY and SELL setups.
+
+### While the Bullet Zone is developing:
+
+- Continue monitoring both directions.
+- Apply confirmation and invalidation rules.
+- Allow a maximum of one successful trade.
+
+### When the Bullet Zone ends:
+
+- Stop accepting new setups.
+- Stop accepting new entries.
+- Cancel any strategy-generated pending orders, if any exist.
+- Do not forcibly close an already executed position.
+- Allow existing positions to exit through their SL or TP.
+
+A new Bullet Zone must receive an independent zone identifier and independent state.
+
+Handle consecutive sessions correctly.
+
+Do not accidentally carry over the previous zone's first candle, confirmation candle, or trade status.
+
+---
+
+# 13. IMPORTANT EDGE CASES
+
+Explicitly handle all of the following:
+
+1. EA starts in the middle of an active Bullet Zone.
+2. EA restarts while a setup is waiting for confirmation.
+3. EA restarts after confirmation but before entry.
+4. EA restarts after a trade has executed.
+5. Missing M3 historical data.
+6. Delayed tick arrival.
+7. Market gaps across the entry level.
+8. Spread expansion.
+9. Rejected market orders.
+10. Invalid SL/TP distances.
+11. Multiple qualifying confirmation candles.
+12. Multiple Bullet Zones across different sessions.
+13. Broker server time differences.
+14. DST transitions.
+15. Weekends and market closures.
+16. Duplicate signal prevention.
+17. Partial or failed order execution.
+
+Persist enough information to reconstruct the active zone and strategy state after a restart.
+
+Use terminal global variables, file persistence, or another reliable mechanism.
+
+Do not rely exclusively on volatile in-memory variables.
+
+Use a unique strategy identifier/Magic Number.
+
+Do not interfere with manually opened positions or unrelated EAs.
+
+---
+
+# 14. CONFIGURABLE EA INPUTS
+
+Provide clean, organized inputs.
+
+### A. General Settings
+
+- Magic Number.
+- Strategy Enable/Disable.
+- Debug Logging.
+- Maximum Slippage/Deviation.
+
+### B. Risk Management
+
+- Risk Percentage.
+- Risk Calculation Base: Balance or Equity.
+- Risk-to-Reward Ratio.
+
+### C. Execution Filters
+
+- Maximum Spread.
+- Minimum Stop-Loss Distance.
+- Maximum Stop-Loss Distance.
+- Maximum Slippage/Deviation.
+
+All distances must have clearly documented units.
+
+### D. Strategy Settings
+
+- Strategy Timeframe: M3.
+- Enable BUY.
+- Enable SELL.
+- Maximum Trades Per Bullet Zone = 1.
+
+The strategy must remain configurable without requiring source-code changes.
+
+---
+
+# 15. VISUAL CHART REPRESENTATION
+
+Draw the following objects on the MT5 chart.
+
+### First Candle
+
+- First Candle High horizontal line.
+- First Candle Low horizontal line.
+
+### Confirmation Candle
+
+- Confirmation Candle High.
+- Confirmation Candle Low.
+
+### Trade Levels
+
+- Entry Price.
+- Stop Loss.
+- Take Profit.
+
+### Setup Status
+
+Display the current state:
+
+- WAITING_FOR_FIRST_CANDLE
+- WAITING_FOR_CONFIRMATION
+- BUY_CONFIRMED
+- SELL_CONFIRMED
+- WAITING_FOR_BUY_BREAKOUT
+- WAITING_FOR_SELL_BREAKOUT
+- INVALIDATED
+- TRADED
+- EXPIRED
+
+Use clear object names containing the Bullet Zone ID.
+
+Do not create duplicate chart objects on every tick.
+
+Update existing objects when necessary.
+
+Clean up expired objects according to a configurable visual-history setting.
+
+All chart objects are for visualization only and must never influence trading calculations.
+
+---
+
+# 16. STRATEGY STATE MACHINE
+
+Implement a proper state machine.
+
+Suggested states:
+
+1. WAITING_FOR_ZONE
+2. WAITING_FOR_FIRST_M3_CLOSE
+3. MONITORING_INITIAL_RANGE
+4. BUY_CONFIRMED
+5. SELL_CONFIRMED
+6. WAITING_FOR_BREAKOUT
+7. INVALIDATED
+8. TRADED
+9. ZONE_EXPIRED
+
+The BUY and SELL confirmation states must be managed independently.
+
+A BUY setup being invalidated must not automatically invalidate a valid SELL setup, and vice versa.
+
+However, successful execution in either direction must lock the entire Bullet Zone against further entries.
+
+Ensure that every state transition is deterministic and logged.
+
+---
+
+# 17. HISTORICAL BACKTESTING REQUIREMENTS
+
+This is extremely important.
+
+The EA must be designed for reliable historical backtesting using MT5 Strategy Tester.
+
+Use:
+
+- Real ticks where available.
+- Accurate M3 candle construction.
+- Historical Bullet Zone timing.
+- Correct session and DST handling.
+- Actual Bid/Ask price simulation.
+
+Prevent look-ahead bias.
+
+Never use future candle information.
+
+Never assume a breakout occurred before the actual tick that caused it.
+
+The historical processing sequence must replicate live execution as closely as possible.
+
+A confirmation candle must first close.
+
+Only subsequent market ticks may trigger the entry.
+
+If historical tick data is unavailable or insufficient, clearly document the limitation.
+
+Do not fabricate tick-level accuracy using candle OHLC data.
+
+Provide meaningful logs to investigate backtesting discrepancies.
+
+---
+
+# 18. LOGGING AND DIAGNOSTICS
+
+Provide detailed logging.
+
+Every important event must be logged with:
+
+- Timestamp.
+- Bullet Zone ID.
+- Zone start and end time.
+- First candle High/Low.
+- Confirmation candle High/Low.
+- Current strategy state.
+- Current Bid/Ask.
+- Entry trigger level.
+- Invalidation reason.
+- Trade direction.
+- Entry price.
+- Stop Loss.
+- Take Profit.
+- Lot size.
+- Risk amount.
+- Order result.
+- Broker retcode.
+
+Example:
+
+[ZONE STARTED]
+Zone ID: LONDON_2026_11_30
+
+[FIRST CANDLE RECORDED]
+High: 2650.00
+Low: 2645.00
+
+[BUY CONFIRMATION]
+Confirmation High: 2655.00
+
+[WAITING FOR BREAKOUT]
+Trigger: 2655.00
+
+[BUY EXECUTED]
+Entry: 2655.20
+SL: 2645.00
+TP: 2675.60
+Risk: 1.00%
+
+[ZONE LOCKED]
+Reason: One trade executed.
+
+---
+
+# 19. CODE QUALITY AND ARCHITECTURE
+
+Write clean, modular, production-quality MQL5.
+
+Use separate functions for:
+
+- Bullet Zone timing.
+- Zone identification.
+- M3 data retrieval.
+- First candle identification.
+- BUY confirmation.
+- SELL confirmation.
+- Setup invalidation.
+- Live breakout detection.
+- Risk calculation.
+- Order execution.
+- Position verification.
+- State persistence.
+- Chart drawing.
+- Logging.
+
+Avoid one enormous OnTick() function.
+
+Use appropriate MQL5 event handlers.
+
+Avoid unnecessary indicator dependencies.
+
+Do not use external libraries unless absolutely necessary.
+
+The code must compile without errors.
+
+Address compiler warnings where practical.
+
+Do not leave placeholder functions, TODO comments, or incomplete implementations.
+
+---
+
+# 20. DEVELOPMENT WORKFLOW
+
+Follow this exact workflow.
+
+PHASE 1: SOURCE CODE INSPECTION
+
+First inspect the provided reference script.
+
+Identify and document ONLY:
+
+- Bullet Zone session timings.
+- Session start/end calculations.
+- Timezone conversion.
+- DST functions.
+- Relevant helper functions for determining zone lifecycle.
+
+Explicitly identify unrelated functionality that must NOT be reused.
+
+PHASE 2: STRATEGY DESIGN
+
+Translate the strategy rules into a clear MQL5 architecture.
+
+Design the state machine and data structures.
+
+Pay special attention to:
+
+- Independent BUY/SELL setups.
+- One trade per Bullet Zone.
+- Restart recovery.
+- M3 candle synchronization.
+- Tick-level entry execution.
+
+PHASE 3: IMPLEMENTATION
+
+Create a new independent MQL5 EA.
+
+Do not modify the original reference script.
+
+Use only its Bullet Zone timing infrastructure.
+
+PHASE 4: COMPILATION
+
+Compile the EA.
+
+Fix all compilation errors.
+
+Address warnings.
+
+Do not declare the project complete until the code is compilable.
+
+PHASE 5: VALIDATION
+
+Test:
+
+- BUY setup.
+- SELL setup.
+- BUY invalidation.
+- SELL invalidation.
+- Multiple confirmations.
+- One-trade-per-zone restriction.
+- Zone expiration.
+- Restart recovery.
+- Risk calculations.
+- Broker execution restrictions.
+- Historical tick processing.
+
+PHASE 6: FINAL DELIVERY
+
+Provide:
+
+1. Complete .mq5 source file.
+2. Explanation of the architecture.
+3. List of configurable inputs.
+4. Explanation of the strategy state machine.
+5. Compilation results.
+6. Known limitations, if any.
+7. Backtesting instructions.
+
+---
+
+# 21. STRICT RESTRICTIONS
+
+These instructions override any assumptions you might otherwise make.
+
+1. The provided MT5 script is ONLY a reference for Bullet Zone timing functions and session scheduling.
+
+2. Do not reuse its original trading strategy.
+
+3. Do not copy its original entry or exit logic.
+
+4. Do not import unrelated calculations.
+
+5. Do not implement POC, VAH, VAL, or Volume Profile calculations unless they are strictly required by the timing functions. They are NOT required for this strategy.
+
+6. Do not change the original reference script.
+
+7. Do not introduce additional indicators or filters that alter the specified strategy.
+
+8. Do not add trend filters, moving averages, RSI, ATR-based entry conditions, or other discretionary conditions.
+
+9. Do not change the one-trade-per-zone restriction.
+
+10. Do not change the 3-minute strategy timeframe.
+
+11. Do not use incomplete candles for confirmation or invalidation.
+
+12. Do not use historical price movement to trigger an entry retroactively.
+
+13. Do not silently change SL, TP, lot size, or risk parameters.
+
+14. Do not claim that the EA works without compiling and validating it.
+
+15. If any requirement conflicts with the existing script's timing architecture, explain the conflict and implement the closest technically correct solution without changing the trading rules.
+
+---
+
+# FINAL OBJECTIVE
+
+Deliver a fully functional, independently developed MT5 Expert Advisor that trades the developing range of Bullet Zones using the specified M3 breakout-confirmation strategy.
+
+The original script must serve ONLY as a reference for Bullet Zone timing and session lifecycle functions.
+
+Everything related to the new trading strategy must be implemented independently.
+
+Prioritize:
+
+- Exact strategy execution.
+- No look-ahead bias.
+- Accurate tick-level entries.
+- Correct risk management.
+- Reliable state persistence.
+- One trade per Bullet Zone.
+- Accurate historical backtesting.
+- Clean, maintainable MQL5 architecture.
+
+Do not simplify the strategy or invent additional trading rules.
